@@ -177,10 +177,11 @@ app.use(
 
 function requireLogin(req, res, next) {
   if (req.session?.user?.email) return next();
-  if (req.path.startsWith("/api")) {
+  const fullPath = req.originalUrl || req.url || "";
+  if (fullPath.startsWith("/api")) {
     return res.status(401).json({ message: "Unauthorized" });
   }
-  const nextUrl = encodeURIComponent(req.originalUrl || "/");
+  const nextUrl = encodeURIComponent(fullPath || "/");
   return res.redirect(`/login.html?next=${nextUrl}`);
 }
 
