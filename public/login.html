@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Login · Woo Product Manager</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body class="login-page">
+  <div class="login-card" data-testid="login-card">
+    <div class="row" style="margin-bottom: 18px;">
+      <div class="brand-logo">W</div>
+      <div>
+        <h1>Welcome back</h1>
+        <p class="sub">Sign in to manage your WooCommerce store</p>
+      </div>
+    </div>
+
+    <form id="loginForm" autocomplete="on">
+      <div class="field-group">
+        <label>Username</label>
+        <input type="text" id="username" data-testid="login-username" placeholder="admin" required autocomplete="username" />
+      </div>
+      <div class="field-group">
+        <label>Password</label>
+        <input type="password" id="password" data-testid="login-password" placeholder="••••••••" required autocomplete="current-password" />
+      </div>
+      <div class="row" style="justify-content: space-between; margin-bottom: 14px;">
+        <label class="checkbox-row" style="font-size:12px; text-transform:none; letter-spacing:0;">
+          <input type="checkbox" id="remember" data-testid="login-remember" /> Remember me for 30 days
+        </label>
+      </div>
+      <button class="btn btn-accent" type="submit" data-testid="login-submit" style="width:100%; justify-content:center;">
+        <i class="fa-solid fa-right-to-bracket"></i> Sign in
+      </button>
+    </form>
+
+    <div id="googleSection" style="display:none">
+      <div class="login-divider">OR CONTINUE WITH</div>
+      <div id="googleBtn" data-testid="google-signin-btn" style="display:flex; justify-content:center;"></div>
+    </div>
+
+    <div id="loginError" data-testid="login-error" style="margin-top:14px; color:#fca5a5; font-size:12px;"></div>
+  </div>
+
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      // already logged in?
+      try {
+        const me = await API.get("/api/auth/me");
+        if (me.authenticated) {
+          const next = qs("next") || "/index.html";
+          location.href = next;
+          return;
+        }
+      } catch (e) {}
+
+      let cfg = {};
+      try { cfg = await API.get("/api/auth/config"); } catch (e) { cfg = {}; }
+
+      const errEl = document.getElementById("loginError");
+      const showErr = (msg) => { errEl.textContent = msg || ""; };
+
+      document.getElementById("loginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        showErr("");
+        const username = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value;
+        const remember = document.getElementById("remember").checked;
+        try {
+          const r = await API.post("/api/auth/login", { username, password, remember });
+          if (r.authenticated) {
+            const next = qs("next") || "/index.html";
+            location.href = next;
+          }
+        } catch (err) {
+          showErr(err.message || "Login failed");
+        }
+      });
+
+      if (cfg.googleEnabled && cfg.googleClientId && window.google?.accounts?.id) {
+        document.getElementById("googleSection").style.display = "block";
+        google.accounts.id.initialize({
+          client_id: cfg.googleClientId,
+          callback: async (resp) => {
+            try {
+              await API.post("/api/auth/google/token", { credential: resp.credential });
+              const next = qs("next") || "/index.html";
+              location.href = next;
+            } catch (err) { showErr(err.message || "Google sign-in failed"); }
+          }
+        });
+        google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "filled_black", size: "large", text: "continue_with", shape: "pill" });
+      }
+    })();
+  </script>
+</body>
+</html>

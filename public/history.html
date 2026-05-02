@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>History · Woo Product Manager</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await ensureAuth();
+      if (!user) return;
+      const productId = qs("productId");
+      const root = document.getElementById("app");
+      root.innerHTML = `
+        ${renderSidebar("history", user)}
+        <main class="main" data-testid="history-page">
+          <div class="topbar">
+            <div>
+              <div class="crumbs">Audit Trail</div>
+              <h1>${productId ? "Product History #" + productId : "Price & Data History"}</h1>
+            </div>
+            <div class="row">
+              ${productId ? `<a href="/product-view.html?id=${productId}" class="btn"><i class="fa-solid fa-arrow-left"></i> Back to product</a>` : ''}
+              <button class="btn btn-danger" id="clearAll" data-testid="clear-history"><i class="fa-solid fa-trash"></i> Clear all history</button>
+            </div>
+          </div>
+          <div class="toolbar">
+            <input type="text" id="search" placeholder="Filter by product name, SKU..." data-testid="history-search" class="search" />
+          </div>
+          <div id="list" class="empty">Loading...</div>
+        </main>
+      `;
+
+      let allItems = [];
+      async function load() {
+        const url = productId ? `/api/history?productId=${productId}` : "/api/history";
+        const r = await API.get(url);
+        allItems = r.items || [];
+        render();
+      }
+      function render() {
+        const q = document.getElementById("search").value.toLowerCase();
+        const items = q ? allItems.filter(it =>
+          (it.productName || "").toLowerCase().includes(q) ||
+          String(it.productId).includes(q) ||
+          JSON.stringify(it.changes || {}).toLowerCase().includes(q)
+        ) : allItems;
+        const list = document.getElementById("list");
+        if (!items.length) { list.className = "empty"; list.innerHTML = "No history yet."; return; }
+        list.className = "";
+        list.innerHTML = items.map(it => {
+          const changes = Object.entries(it.changes || {}).map(([k, v]) =>
+            `<div><b>${escapeHtml(k)}</b>: <span class="from">${escapeHtml(JSON.stringify(v.from))}</span> → <span class="to">${escapeHtml(JSON.stringify(v.to))}</span></div>`
+          ).join("");
+          const actionBadge = it.action === "delete" ? "badge-red" : it.action === "create" ? "badge-green" : "badge-blue";
+          return `<div class="history-row">
+            <div class="meta">
+              <span class="badge ${actionBadge}">${it.action}</span>
+              <strong><a href="/product-view.html?id=${it.productId}">${escapeHtml(it.productName)}</a></strong>
+              <span style="color:var(--muted); font-size:11px;">#${it.productId} · ${fmtDate(it.at)} · ${escapeHtml(it.user)}</span>
+            </div>
+            <div class="changes">${changes || "<i style='color:var(--muted);'>(no tracked changes)</i>"}</div>
+          </div>`;
+        }).join("");
+      }
+      document.getElementById("search").addEventListener("input", debounce(render, 200));
+      document.getElementById("clearAll").addEventListener("click", async () => {
+        if (!confirm("Clear all history? This cannot be undone.")) return;
+        await API.del("/api/history");
+        toast("History cleared", "success");
+        load();
+      });
+      await load();
+    })();
+  </script>
+</body>
+</html>

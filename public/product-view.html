@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Product View · Woo Product Manager</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await ensureAuth();
+      if (!user) return;
+      const id = qs("id");
+      const root = document.getElementById("app");
+      if (!id) {
+        root.innerHTML = `${renderSidebar("products", user)}<main class="main"><div class="empty">No product id provided.</div></main>`;
+        return;
+      }
+
+      root.innerHTML = `
+        ${renderSidebar("products", user)}
+        <main class="main" data-testid="product-view-page">
+          <div class="topbar">
+            <div>
+              <div class="crumbs">Products / Detail</div>
+              <h1 id="title">Loading…</h1>
+            </div>
+            <div class="row">
+              <a href="/products.html" class="btn"><i class="fa-solid fa-arrow-left"></i> Back</a>
+              <a href="/history.html?productId=${id}" class="btn"><i class="fa-solid fa-clock-rotate-left"></i> History</a>
+              <a href="/product-form.html?id=${id}" class="btn btn-accent" data-testid="edit-product-btn"><i class="fa-solid fa-pen"></i> Edit</a>
+              <button id="deleteBtn" class="btn btn-danger" data-testid="delete-product-btn"><i class="fa-solid fa-trash"></i> Delete</button>
+            </div>
+          </div>
+          <div id="content" class="empty">Loading product…</div>
+        </main>
+      `;
+
+      const content = document.getElementById("content");
+
+      try {
+        const r = await API.get(`/api/products/${id}`);
+        const p = r.item;
+        document.getElementById("title").textContent = p.name;
+
+        const imgs = (p.productImages || []).map(im => `<div class="image-thumb"><img src="${escapeHtml(im.src)}" alt="${escapeHtml(im.alt || '')}" /></div>`).join("") || '<div class="empty">No images</div>';
+
+        const variations = (p.variations || []).map(v => `
+          <tr>
+            <td><code>${escapeHtml(v.sku || '-')}</code></td>
+            <td>${(v.attributes || []).map(a => `${escapeHtml(a.name)}: <b>${escapeHtml(a.option)}</b>`).join(" / ") || "-"}</td>
+            <td>${fmtCurrency(v.regularPrice, p.currency)}</td>
+            <td>${v.salePrice ? fmtCurrency(v.salePrice, p.currency) : '-'}</td>
+            <td>${v.stockQuantity ?? '-'}</td>
+          </tr>`).join("");
+
+        content.className = "";
+        content.innerHTML = `
+          <div class="grid grid-2" style="grid-template-columns: 1.4fr 1fr; align-items: start;">
+            <div class="card">
+              <div class="card-title">Overview</div>
+              <div class="kv">
+                <div class="k">SKU</div><div class="v"><code>${escapeHtml(p.sku || '-')}</code></div>
+                <div class="k">Type</div><div class="v"><span class="badge badge-grey">${escapeHtml(p.type)}</span></div>
+                <div class="k">Status</div><div class="v">${statusBadge(p.status)}</div>
+                <div class="k">Stock</div><div class="v">${p.stockQuantity ?? '-'} · ${statusBadge(p.stockStatus)}</div>
+                <div class="k">Regular Price</div><div class="v">${p.regularPrice ? fmtCurrency(p.regularPrice, p.currency) : '-'}</div>
+                <div class="k">Sale Price</div><div class="v">${p.salePrice ? fmtCurrency(p.salePrice, p.currency) : '-'}</div>
+                <div class="k">Featured</div><div class="v">${p.featured ? '<span class="badge badge-yellow"><i class="fa-solid fa-star"></i> Yes</span>' : 'No'}</div>
+                <div class="k">Categories</div><div class="v">${(p.categories || []).map(c => `<span class="tag-chip">${escapeHtml(c)}</span>`).join(" ") || '-'}</div>
+                <div class="k">Tags</div><div class="v">${(p.tags || []).map(t => `<span class="tag-chip">${escapeHtml(t)}</span>`).join(" ") || '-'}</div>
+                <div class="k">Brand</div><div class="v">${escapeHtml(p.brand || '-')}</div>
+                <div class="k">Last Modified</div><div class="v">${fmtDate(p.dateModified)}</div>
+                ${p.permalink ? `<div class="k">Permalink</div><div class="v"><a href="${escapeHtml(p.permalink)}" target="_blank">${escapeHtml(p.permalink)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a></div>` : ''}
+              </div>
+              <div style="margin-top: 18px;">
+                <div class="card-title">Short Description</div>
+                <div>${p.shortDescription || '<i style="color:var(--muted);">None</i>'}</div>
+              </div>
+              <div style="margin-top: 18px;">
+                <div class="card-title">Full Description</div>
+                <div>${p.fullDescription || '<i style="color:var(--muted);">None</i>'}</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">Images</div>
+              <div class="image-grid">${imgs}</div>
+              <div style="margin-top: 18px;">
+                <div class="card-title">SEO</div>
+                <div class="kv">
+                  <div class="k">Meta Title</div><div class="v">${escapeHtml(p.metaTitle || '-')}</div>
+                  <div class="k">Meta Description</div><div class="v">${escapeHtml(p.metaDescription || '-')}</div>
+                  <div class="k">Focus Keyword</div><div class="v">${escapeHtml(p.focusKeyword || '-')}</div>
+                  <div class="k">URL Slug</div><div class="v">${escapeHtml(p.urlSlug || p.slug || '-')}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          ${(p.keyFeatures || []).length ? `<div class="card" style="margin-top: 16px;">
+            <div class="card-title">Key Features</div>
+            <ul>${p.keyFeatures.map(f => `<li>${escapeHtml(typeof f === 'string' ? f : (f.title || f.text || ''))}</li>`).join("")}</ul>
+          </div>` : ''}
+
+          ${(p.specifications || []).length ? `<div class="card" style="margin-top: 16px;">
+            <div class="card-title">Specifications</div>
+            <table class="table"><tbody>${p.specifications.map(s => `<tr><td><b>${escapeHtml(s.label || '')}</b></td><td>${escapeHtml(s.value || '')}</td></tr>`).join("")}</tbody></table>
+          </div>` : ''}
+
+          ${(p.faqs || []).length ? `<div class="card" style="margin-top: 16px;">
+            <div class="card-title">FAQs</div>
+            ${p.faqs.map(f => `<div style="margin-bottom:10px;"><b>Q: ${escapeHtml(f.question || '')}</b><div style="color:var(--text-dim);">A: ${escapeHtml(f.answer || '')}</div></div>`).join("")}
+          </div>` : ''}
+
+          ${variations ? `<div class="card" style="margin-top: 16px;">
+            <div class="card-title">Variations</div>
+            <table class="table"><thead><tr><th>SKU</th><th>Attributes</th><th>Regular</th><th>Sale</th><th>Stock</th></tr></thead><tbody>${variations}</tbody></table>
+          </div>` : ''}
+        `;
+      } catch (e) {
+        content.innerHTML = `<div class="card" style="color:#fca5a5;">${escapeHtml(e.message)}</div>`;
+      }
+
+      document.getElementById("deleteBtn").addEventListener("click", async () => {
+        if (!confirm("Delete this product? This cannot be undone.")) return;
+        try { await API.del(`/api/products/${id}`); toast("Product deleted", "success"); setTimeout(()=>location.href="/products.html",600); }
+        catch (err) { toast(err.message, "error"); }
+      });
+    })();
+  </script>
+</body>
+</html>

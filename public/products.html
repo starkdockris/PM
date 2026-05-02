@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Products · Woo Product Manager</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+</head>
+<body>
+  <div id="app" class="app"></div>
+  <script src="/js/app.js"></script>
+  <script>
+    (async () => {
+      const user = await ensureAuth();
+      if (!user) return;
+      const root = document.getElementById("app");
+      root.innerHTML = `
+        ${renderSidebar("products", user)}
+        <main class="main" data-testid="products-page">
+          <div class="topbar">
+            <div>
+              <div class="crumbs">Catalog</div>
+              <h1>Products</h1>
+            </div>
+            <div class="row">
+              <a href="/product-form.html" class="btn btn-accent" data-testid="add-product-btn"><i class="fa-solid fa-plus"></i> Add Product</a>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <input type="text" class="search" id="search" placeholder="Search by name, SKU..." data-testid="search-input" />
+            <select id="status" data-testid="filter-status">
+              <option value="">All status</option>
+              <option value="publish">Published</option>
+              <option value="draft">Draft</option>
+              <option value="pending">Pending</option>
+              <option value="private">Private</option>
+            </select>
+            <select id="type" data-testid="filter-type">
+              <option value="">All types</option>
+              <option value="simple">Simple</option>
+              <option value="variable">Variable</option>
+              <option value="grouped">Grouped</option>
+              <option value="external">External</option>
+            </select>
+            <select id="stockStatus" data-testid="filter-stock">
+              <option value="">All stock</option>
+              <option value="instock">In Stock</option>
+              <option value="outofstock">Out of Stock</option>
+              <option value="onbackorder">Backorder</option>
+            </select>
+            <select id="featured" data-testid="filter-featured">
+              <option value="">All</option>
+              <option value="true">Featured only</option>
+              <option value="false">Non-featured</option>
+            </select>
+            <select id="category" data-testid="filter-category"><option value="">All categories</option></select>
+            <input type="number" id="minPrice" placeholder="Min ₹" style="width:90px;" />
+            <input type="number" id="maxPrice" placeholder="Max ₹" style="width:90px;" />
+            <button class="btn btn-sm" id="clearFilters" data-testid="clear-filters"><i class="fa-solid fa-eraser"></i> Clear</button>
+          </div>
+
+          <div class="card" style="padding: 0;">
+            <div class="row" style="padding: 12px 16px; border-bottom: 1px solid var(--border);">
+              <label class="checkbox-row" style="text-transform:none; letter-spacing:0; font-size:12px;">
+                <input type="checkbox" id="selectAll" data-testid="select-all" /> Select all
+              </label>
+              <span id="selectedCount" style="color: var(--muted); font-size:12px;"></span>
+              <div class="spacer"></div>
+              <button class="btn btn-sm" data-bulk="publish" data-testid="bulk-publish"><i class="fa-solid fa-upload"></i> Publish</button>
+              <button class="btn btn-sm" data-bulk="draft" data-testid="bulk-draft"><i class="fa-solid fa-pen"></i> Move to draft</button>
+              <button class="btn btn-sm btn-danger" data-bulk="delete" data-testid="bulk-delete"><i class="fa-solid fa-trash"></i> Delete</button>
+            </div>
+
+            <div class="scrollx">
+              <table class="table" data-testid="products-table">
+                <thead>
+                  <tr>
+                    <th style="width:34px;"></th>
+                    <th style="width:50px;"></th>
+                    <th>Product</th>
+                    <th>SKU</th>
+                    <th>Type</th>
+                    <th>Price</th>
+                    <th>Stock</th>
+                    <th>Status</th>
+                    <th>Categories</th>
+                    <th style="text-align:right;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="rows"><tr><td colspan="10" class="empty">Loading...</td></tr></tbody>
+              </table>
+            </div>
+
+            <div class="pagination">
+              <span id="pageInfo" style="color: var(--muted); font-size: 12px;"></span>
+              <div class="spacer"></div>
+              <button class="btn btn-sm" id="prevPage" data-testid="prev-page"><i class="fa-solid fa-chevron-left"></i> Prev</button>
+              <button class="btn btn-sm" id="nextPage" data-testid="next-page">Next <i class="fa-solid fa-chevron-right"></i></button>
+            </div>
+          </div>
+        </main>
+      `;
+
+      let state = { page: 1, perPage: 20, totalPages: 1, total: 0 };
+
+      async function loadCategories() {
+        try {
+          const c = await API.get("/api/categories");
+          const sel = document.getElementById("category");
+          (c.items || []).forEach(it => {
+            const o = document.createElement("option");
+            o.value = it.id; o.textContent = it.name; sel.appendChild(o);
+          });
+        } catch (e) {}
+      }
+
+      function buildQuery() {
+        const params = new URLSearchParams();
+        params.set("page", state.page);
+        params.set("perPage", state.perPage);
+        ["search","status","type","stockStatus","featured","category","minPrice","maxPrice"].forEach(k => {
+          const v = document.getElementById(k).value;
+          if (v) params.set(k, v);
+        });
+        return params.toString();
+      }
+
+      async function loadList() {
+        const tbody = document.getElementById("rows");
+        tbody.innerHTML = `<tr><td colspan="10" class="empty">Loading...</td></tr>`;
+        try {
+          const r = await API.get("/api/products?" + buildQuery());
+          state.total = r.total || 0;
+          state.totalPages = r.totalPages || 1;
+          const items = r.items || [];
+          if (!items.length) {
+            tbody.innerHTML = `<tr><td colspan="10" class="empty">No products found.</td></tr>`;
+          } else {
+            tbody.innerHTML = items.map(p => {
+              const img = p.images?.[0]?.src;
+              const price = p.type === "variable" ? `${fmtCurrency(p.price || 0)}` : fmtCurrency(p.price || p.regular_price || 0);
+              const cats = (p.categories || []).map(c => c.name).join(", ") || "-";
+              return `<tr data-id="${p.id}">
+                <td><input type="checkbox" class="row-check" value="${p.id}" data-testid="row-check-${p.id}" /></td>
+                <td>${img ? `<img class="thumb" src="${escapeHtml(img)}" />` : `<div class="thumb" style="display:grid;place-items:center;color:var(--muted);"><i class="fa-solid fa-image"></i></div>`}</td>
+                <td>
+                  <div style="font-weight:600;">${escapeHtml(p.name)}</div>
+                  <div style="font-size:11px;color:var(--muted);">#${p.id}${p.featured ? ' · <span style="color:var(--accent);"><i class="fa-solid fa-star"></i> Featured</span>' : ''}</div>
+                </td>
+                <td><code>${escapeHtml(p.sku || '-')}</code></td>
+                <td><span class="badge badge-grey">${p.type}</span></td>
+                <td>${price}</td>
+                <td>${p.stock_quantity ?? '-'} ${statusBadge(p.stock_status)}</td>
+                <td>${statusBadge(p.status)}</td>
+                <td style="max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(cats)}">${escapeHtml(cats)}</td>
+                <td style="text-align:right; white-space:nowrap;">
+                  <a class="btn btn-sm btn-ghost" href="/product-view.html?id=${p.id}" data-testid="view-${p.id}" title="View"><i class="fa-solid fa-eye"></i></a>
+                  <a class="btn btn-sm btn-ghost" href="/product-form.html?id=${p.id}" data-testid="edit-${p.id}" title="Edit"><i class="fa-solid fa-pen"></i></a>
+                  <button class="btn btn-sm btn-danger" data-del="${p.id}" data-name="${escapeHtml(p.name)}" data-testid="delete-${p.id}" title="Delete"><i class="fa-solid fa-trash"></i></button>
+                </td>
+              </tr>`;
+            }).join("");
+          }
+          document.getElementById("pageInfo").textContent = `Page ${state.page} of ${state.totalPages} · ${state.total} total`;
+        } catch (e) {
+          tbody.innerHTML = `<tr><td colspan="10" class="empty" style="color:#fca5a5;">${escapeHtml(e.message)}</td></tr>`;
+        }
+        updateSelected();
+      }
+
+      function getSelectedIds() {
+        return Array.from(document.querySelectorAll(".row-check:checked")).map(c => Number(c.value));
+      }
+      function updateSelected() {
+        const ids = getSelectedIds();
+        document.getElementById("selectedCount").textContent = ids.length ? `${ids.length} selected` : "";
+      }
+
+      document.addEventListener("change", (e) => {
+        if (e.target.matches(".row-check") || e.target.id === "selectAll") {
+          if (e.target.id === "selectAll") {
+            document.querySelectorAll(".row-check").forEach(c => c.checked = e.target.checked);
+          }
+          updateSelected();
+        }
+      });
+
+      document.addEventListener("click", async (e) => {
+        const bulk = e.target.closest("[data-bulk]");
+        if (bulk) {
+          const action = bulk.dataset.bulk;
+          const ids = getSelectedIds();
+          if (!ids.length) { toast("Select at least one product", "info"); return; }
+          if (action === "delete" && !confirm(`Delete ${ids.length} product(s)? This cannot be undone.`)) return;
+          try {
+            await API.post("/api/products/bulk", { action, ids });
+            toast(`Bulk ${action} done (${ids.length})`, "success");
+            loadList();
+          } catch (err) { toast(err.message, "error"); }
+        }
+        const del = e.target.closest("[data-del]");
+        if (del) {
+          const id = del.dataset.del;
+          if (!confirm(`Delete "${del.dataset.name}"? This cannot be undone.`)) return;
+          try { await API.del(`/api/products/${id}`); toast("Product deleted", "success"); loadList(); }
+          catch (err) { toast(err.message, "error"); }
+        }
+      });
+
+      const debouncedLoad = debounce(() => { state.page = 1; loadList(); }, 350);
+      ["search","status","type","stockStatus","featured","category","minPrice","maxPrice"].forEach(id => {
+        document.getElementById(id).addEventListener("input", debouncedLoad);
+        document.getElementById(id).addEventListener("change", debouncedLoad);
+      });
+
+      document.getElementById("clearFilters").addEventListener("click", () => {
+        ["search","status","type","stockStatus","featured","category","minPrice","maxPrice"].forEach(id => { document.getElementById(id).value = ""; });
+        state.page = 1; loadList();
+      });
+
+      document.getElementById("prevPage").addEventListener("click", () => { if (state.page > 1) { state.page--; loadList(); } });
+      document.getElementById("nextPage").addEventListener("click", () => { if (state.page < state.totalPages) { state.page++; loadList(); } });
+
+      await loadCategories();
+      await loadList();
+    })();
+  </script>
+</body>
+</html>
