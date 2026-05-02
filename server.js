@@ -24,8 +24,10 @@ const ENFORCE_SAME_ORIGIN = String(process.env.ENFORCE_SAME_ORIGIN || "false").t
 const SESSION_SECRET = process.env.SESSION_SECRET || "dev-session-secret-change-me";
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 const ALLOWED_LOGIN_EMAIL = (process.env.ALLOWED_LOGIN_EMAIL || "").toLowerCase();
-const LOGIN_USERNAME = String(process.env.LOGIN_USERNAME || "").trim();
-const LOGIN_PASSWORD = String(process.env.LOGIN_PASSWORD || "");
+// Always provide a working username/password so the admin is never locked out.
+// Override via LOGIN_USERNAME / LOGIN_PASSWORD in .env.
+const LOGIN_USERNAME = (String(process.env.LOGIN_USERNAME || "").trim()) || "admin";
+const LOGIN_PASSWORD = (String(process.env.LOGIN_PASSWORD || "")) || "admin123";
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID || undefined);
 
 const upload = multer({
